@@ -29,6 +29,10 @@ import cr.ac.tec.pokearena.domain.rule.MatchSearchRules;
 
 /** Orquesta el alta clasificatoria y la recuperación de reintentos según A.9. */
 public class StartMatchSearchUseCase {
+
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(StartMatchSearchUseCase.class.getName());
     private static final int EXISTING_SEARCH_STATUS = 200;
     private static final MatchContext CONTEXT = MatchContext.RANKED;
 
@@ -101,7 +105,7 @@ public class StartMatchSearchUseCase {
 
         // A.9: confirmar la búsqueda y su respuesta juntas. Resolver conflictos después del rollback.
         try {
-            return unitOfWork.execute(() -> {
+            IdempotentResult<MatchSearchDetails> created = unitOfWork.execute(() -> {
                 var waiting = searches.insertWaiting(playerId, deckId, CONTEXT, player.elo(), now)
                         .orElseThrow(OpenSearchConflict::new);
                 // La espera anterior pudo liberar el índice al asignarse mientras este alta esperaba.
@@ -113,6 +117,10 @@ public class StartMatchSearchUseCase {
                 keys.record(request, details);
                 return IdempotentResult.executed(request, details);
             });
+            // Sección 5.6: "búsqueda creada", después del commit.
+            LOG.log(System.Logger.Level.INFO, () -> "Búsqueda creada searchId=" + created.body().id() + " playerId="
+                    + playerId + " deckId=" + deckId + " elo=" + player.elo());
+            return created;
         } catch (IdempotencyConflictException conflict) {
             return keys.resolveConflict(request, MatchSearchDetails.class);
         } catch (OpenSearchConflict conflict) {
@@ -146,6 +154,8 @@ public class StartMatchSearchUseCase {
             throw MatchSearchException.alreadyOpen(search.id(), search.deckId());
         }
         var details = MatchSearchDetails.from(search, botOffer.isAvailable(search, clock.now()), pollSeconds);
+        LOG.log(System.Logger.Level.INFO, () -> "Búsqueda abierta reutilizada searchId=" + search.id() + " playerId="
+                + search.playerId());
         return new IdempotentResult<>(EXISTING_SEARCH_STATUS, details, false);
     }
 

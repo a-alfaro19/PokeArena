@@ -54,6 +54,10 @@ import cr.ac.tec.pokearena.domain.rule.CatalogRules;
  */
 public class ExploreCatalogUseCase {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(ExploreCatalogUseCase.class.getName());
+
     private final Pagination pagination;
     private final CardCatalogRepository catalog;
     private final PlayerCatalogRepository cards;
@@ -95,6 +99,8 @@ public class ExploreCatalogUseCase {
         CatalogCacheKey key = CatalogPageKeys.of(CatalogCacheKey.PLAYER_CATALOG, criteria.cardCriteria(), request);
         Optional<Page<CardDetails>> cached = cache.get(key, CardDetails.class);
         Page<CardDetails> page;
+        // DEBUG: acierto o fallo de la caché, útil para diagnosticar sin ensuciar INFO.
+        LOG.log(System.Logger.Level.DEBUG, () -> "Catálogo del jugador cache=" + (cached.isPresent() ? "HIT" : "MISS"));
         if (cached.isPresent()) {
             page = cached.get();
         } else {

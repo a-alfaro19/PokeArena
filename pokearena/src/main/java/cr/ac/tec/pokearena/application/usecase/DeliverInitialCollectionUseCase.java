@@ -55,6 +55,10 @@ import cr.ac.tec.pokearena.domain.rule.InitialCollectionRules;
  */
 public class DeliverInitialCollectionUseCase implements InitialCollectionDelivery {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(DeliverInitialCollectionUseCase.class.getName());
+
     private final UnitOfWork unitOfWork;
     private final PlayerRepository players;
     private final CollectibleCardRepository cards;
@@ -99,7 +103,7 @@ public class DeliverInitialCollectionUseCase implements InitialCollectionDeliver
      */
     public InitialCollectionStatus execute(UUID playerId) {
         // Mensaje 1 del diagrama A.5: ejecutar transacción. Todo lo que sigue va en ella.
-        return unitOfWork.execute(() -> {
+        InitialCollectionStatus status = unitOfWork.execute(() -> {
             // Paso 1 (mensajes 2 y 3): bloquear la fila del jugador y leer su estado de colección.
             InitialCollectionState state = players.lockInitialCollectionState(playerId)
                     .orElseThrow(() -> AuthenticationException.notAuthenticated(
@@ -137,5 +141,19 @@ public class DeliverInitialCollectionUseCase implements InitialCollectionDeliver
             // Mensaje 13: colección entregada.
             return InitialCollectionStatus.DELIVERED;
         });
+        logOutcome(playerId, status);
+        return status;
+    }
+
+    /** Después del commit: la entrega en INFO; la falta de cartas en WARN, porque el administrador debe actuar. */
+    private void logOutcome(UUID playerId, InitialCollectionStatus status) {
+        switch (status) {
+            case DELIVERED -> LOG.log(System.Logger.Level.INFO, () -> "Colección inicial entregada playerId=" + playerId
+                    + " cards=" + rules.cardCount() + " cubes=" + rules.cubes());
+            case PENDING_NO_CARDS -> LOG.log(System.Logger.Level.WARNING, () -> "Colección inicial pendiente playerId="
+                    + playerId + ": no hay " + rules.cardCount() + " cartas Comunes disponibles");
+            default -> LOG.log(System.Logger.Level.DEBUG, () -> "Colección inicial playerId=" + playerId + " status="
+                    + status);
+        }
     }
 }

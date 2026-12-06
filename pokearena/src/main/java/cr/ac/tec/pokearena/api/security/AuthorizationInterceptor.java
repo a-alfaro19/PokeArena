@@ -4,6 +4,7 @@ import java.util.Arrays;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
@@ -11,6 +12,7 @@ import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 import cr.ac.tec.pokearena.PokearenaApplication;
+import cr.ac.tec.pokearena.api.web.CorrelationIdFilter;
 import cr.ac.tec.pokearena.application.port.AuthenticatedUser;
 import cr.ac.tec.pokearena.application.port.TokenVerifier;
 import cr.ac.tec.pokearena.domain.error.AuthenticationException;
@@ -89,6 +91,9 @@ public class AuthorizationInterceptor implements HandlerInterceptor {
         }
 
         request.setAttribute(AUTHENTICATED_USER_ATTRIBUTE, user);
+        // Desde aquí cada línea de log de la solicitud lleva el jugador (sección 5.6). Solo el id: nunca el
+        // token. CorrelationIdFilter lo quita del MDC al terminar la solicitud.
+        MDC.put(CorrelationIdFilter.MDC_PLAYER_ID, user.playerId().toString());
         return true;
     }
 

@@ -17,6 +17,10 @@ import cr.ac.tec.pokearena.domain.repository.MatchRepository;
  */
 public final class GetMatchUseCase {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(GetMatchUseCase.class.getName());
+
     private final MatchRepository matches;
     private final Clock clock;
 
@@ -31,6 +35,7 @@ public final class GetMatchUseCase {
         Optional<UUID> matchId = parseId(command.matchId());
         Match match = matchId.flatMap(id -> matches.findByIdForPlayer(id, command.playerId()))
                 .orElseThrow(MatchException::notFound);
+        LOG.log(System.Logger.Level.DEBUG, () -> "Consulta de partida matchId=" + match.id());
         // A.15, mensajes 8 a 12: la hora y la vista segura se calculan solo después de autorizar al participante.
         return MatchView.forSeat(match, command.playerId(), clock.now());
     }

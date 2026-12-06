@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.event.Level;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -75,6 +76,19 @@ class ApiErrorHandlerTest {
         assertThat(body.detail()).doesNotContain(INTERNAL_DETAIL).doesNotContain(failure.getClass().getSimpleName());
         assertThat(body.field()).isNull();
         assertThat(body.correlationId()).isEqualTo(CORRELATION_ID);
+    }
+
+    @Test
+    @DisplayName("Niveles de log: WARN para 401, 403, clave reutilizada y 5xx de dominio; INFO para el resto")
+    void logLevels() {
+        assertThat(ApiErrorHandler.levelFor(ErrorType.NOT_AUTHENTICATED)).isEqualTo(Level.WARN);
+        assertThat(ApiErrorHandler.levelFor(ErrorType.INVALID_IDENTITY_TOKEN)).isEqualTo(Level.WARN);
+        assertThat(ApiErrorHandler.levelFor(ErrorType.FORBIDDEN)).isEqualTo(Level.WARN);
+        assertThat(ApiErrorHandler.levelFor(ErrorType.IDEMPOTENCY_KEY_REUSED)).isEqualTo(Level.WARN);
+        assertThat(ApiErrorHandler.levelFor(ErrorType.IDENTITY_PROVIDER_UNAVAILABLE)).isEqualTo(Level.WARN);
+        assertThat(ApiErrorHandler.levelFor(ErrorType.INVALID_FIELD)).isEqualTo(Level.INFO);
+        assertThat(ApiErrorHandler.levelFor(ErrorType.DECK_NOT_FOUND)).isEqualTo(Level.INFO);
+        assertThat(ApiErrorHandler.levelFor(ErrorType.INSUFFICIENT_CUBES)).isEqualTo(Level.INFO);
     }
 
     @Test

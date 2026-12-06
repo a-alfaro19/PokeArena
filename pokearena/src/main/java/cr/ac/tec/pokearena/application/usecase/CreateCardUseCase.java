@@ -64,6 +64,10 @@ import cr.ac.tec.pokearena.domain.rule.ImageRules;
  */
 public class CreateCardUseCase {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(CreateCardUseCase.class.getName());
+
     private final IdempotencyGuard idempotency;
     private final ImageCreationSteps imageCreation;
     private final CardCatalogRepository catalog;
@@ -143,6 +147,10 @@ public class CreateCardUseCase {
         // páginas cacheadas. Fuera de la transacción: Redis no participa en ella, y una falla de la caché
         // nunca revierte ni rechaza una carta ya guardada.
         catalogCache.invalidate();
+        if (!result.replayed()) {
+            LOG.log(System.Logger.Level.INFO, () -> "Carta creada code=" + result.body().code() + " imageStatus="
+                    + result.body().imageStatus() + " available=" + result.body().available());
+        }
 
         // Paso 11 (mensajes 32 y 33): con el resultado, la API responde 201 con la ficha.
         return result;

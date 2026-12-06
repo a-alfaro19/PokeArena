@@ -26,6 +26,10 @@ import cr.ac.tec.pokearena.domain.model.Role;
  */
 public class IssueDevSessionUseCase {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(IssueDevSessionUseCase.class.getName());
+
     /** Identificador en el proveedor dev del administrador de prueba. */
     public static final String DEV_ADMIN_SUBJECT = "dev-admin";
 
@@ -74,6 +78,8 @@ public class IssueDevSessionUseCase {
         InitialCollectionStatus collection = admin ? null : initialCollection.deliver(account);
 
         Session session = new Session(player, tokenIssuer.issue(new AuthenticatedUser(player.id(), player.role())));
+        LOG.log(System.Logger.Level.INFO, () -> "Sesión de prueba emitida playerId=" + player.id() + " role="
+                + player.role() + " initialCollection=" + collection);
         return new DevSessionResult(session, collection);
     }
 }

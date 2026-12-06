@@ -27,4 +27,11 @@ public record LoginResponse(String accessToken, String tokenType, long expiresIn
         return new LoginResponse(session.accessToken(), session.tokenType(), session.expiresIn(), session.player(),
                 result.firstLogin(), session.initialCollection());
     }
+
+    /** El token de acceso nunca aparece en logs (Spring Web imprime el cuerpo en DEBUG). */
+    @Override
+    public String toString() {
+        return "LoginResponse[tokenType=" + tokenType + ", expiresIn=" + expiresIn + ", player=" + player
+                + ", firstLogin=" + firstLogin + ", initialCollection=" + initialCollection + "]";
+    }
 }

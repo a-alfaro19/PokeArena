@@ -23,5 +23,11 @@ public interface TokenIssuer {
      * @param expiresAt momento en que vence
      */
     record IssuedToken(String value, Duration validity, Instant expiresAt) {
+
+        /** El valor del token nunca aparece en logs ni en mensajes. */
+        @Override
+        public String toString() {
+            return "IssuedToken[validity=" + validity + ", expiresAt=" + expiresAt + "]";
+        }
     }
 }

@@ -41,6 +41,10 @@ import cr.ac.tec.pokearena.domain.error.IdempotencyException;
  */
 public class IdempotencyGuard {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(IdempotencyGuard.class.getName());
+
     private static final String KEY_REUSED_MESSAGE =
             "La clave Idempotency-Key ya se usó con una solicitud de contenido distinto.";
 
@@ -94,6 +98,9 @@ public class IdempotencyGuard {
         if (!stored.requestHash().equals(request.requestHash())) {
             throw IdempotencyException.reused(KEY_REUSED_MESSAGE);
         }
+        // La clave la envía el cliente: no se registra su valor (podría inyectar texto), solo el endpoint.
+        LOG.log(System.Logger.Level.INFO, () -> "Respuesta idempotente repetida endpoint=" + request.key().endpoint()
+                + " status=" + stored.status());
         return new IdempotentResult<>(stored.status(), serializer.deserialize(stored.body(), resultType), true);
     }
 }

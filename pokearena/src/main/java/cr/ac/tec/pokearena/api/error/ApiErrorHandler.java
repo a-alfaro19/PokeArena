@@ -6,7 +6,9 @@ import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
@@ -25,6 +27,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 import cr.ac.tec.pokearena.api.error.ApiErrorCatalog.HttpErrorType;
 import cr.ac.tec.pokearena.api.web.CorrelationIdFilter;
 import cr.ac.tec.pokearena.domain.error.DomainException;
+import cr.ac.tec.pokearena.domain.error.ErrorType;
 import cr.ac.tec.pokearena.domain.error.IdempotencyException;
 import cr.ac.tec.pokearena.domain.error.ImageValidationException;
 import cr.ac.tec.pokearena.domain.error.ValidationException;
@@ -65,8 +68,27 @@ public class ApiErrorHandler {
 
     @ExceptionHandler(DomainException.class)
     public ResponseEntity<ApiError> handleDomain(DomainException exception, HttpServletRequest request) {
-        LOG.info("Solicitud rechazada: {} {}", exception.type(), exception.field().orElse(""));
+        // Sin traza: es una respuesta esperada. Solo el tipo y el campo, nunca valores enviados por el cliente.
+        LOG.atLevel(levelFor(exception.type())).log("Solicitud rechazada {} {}: {} {}", request.getMethod(),
+                request.getRequestURI(), exception.type(), exception.field().orElse(""));
         return ApiErrorResponses.fromDomain(exception, CorrelationIdFilter.currentId(request));
+    }
+
+    /**
+     * Nivel de log de un error de dominio (Fase 2 del Sprint 4):
+     * <ul>
+     *   <li>WARN para los que merecen atención: credenciales ausentes o inválidas (401), falta de permiso
+     *       (403), clave de idempotencia reutilizada con otro contenido (un cliente con un defecto) y los 5xx
+     *       de dominio (el proveedor de identidad no responde).</li>
+     *   <li>INFO para el resto: validaciones y reglas de negocio que el cliente corrige solo.</li>
+     * </ul>
+     * Los errores inesperados van en ERROR con su traza ({@link #handleUnexpected}).
+     */
+    static Level levelFor(ErrorType type) {
+        HttpStatus status = ApiErrorCatalog.of(type).status();
+        boolean needsAttention = status == HttpStatus.UNAUTHORIZED || status == HttpStatus.FORBIDDEN
+                || status.is5xxServerError() || type == ErrorType.IDEMPOTENCY_KEY_REUSED;
+        return needsAttention ? Level.WARN : Level.INFO;
     }
 
     // ---------------------------------------------------------------------------------------

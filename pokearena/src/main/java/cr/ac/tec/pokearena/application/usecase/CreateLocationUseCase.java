@@ -45,6 +45,10 @@ import cr.ac.tec.pokearena.domain.rule.LocationFieldRules;
  */
 public class CreateLocationUseCase {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(CreateLocationUseCase.class.getName());
+
     private final IdempotencyGuard idempotency;
     private final ImageCreationSteps imageCreation;
     private final EffectReader effectReader;
@@ -111,11 +115,17 @@ public class CreateLocationUseCase {
         // Paso 10 (mensajes 28 a 31): una sola transacción con la ubicación y la clave de idempotencia.
         // Si falla, se revierte y se borran los archivos; si otra solicitud igual ganó, se repite su respuesta.
         // Paso 11 (mensajes 32 y 33): con el resultado, la API responde 201 con la ubicación.
-        return imageCreation.commitOrCompensate(request, stored, LocationDetails.class, () -> {
-            Location location = Location.create(fields, effect.orElse(null), stored.largeUrl(), stored.smallUrl(),
-                    clock.now());
-            long id = locations.save(location);
-            return LocationDetails.of(id, location);
-        });
+        IdempotentResult<LocationDetails> result = imageCreation.commitOrCompensate(request, stored,
+                LocationDetails.class, () -> {
+                    Location location = Location.create(fields, effect.orElse(null), stored.largeUrl(),
+                            stored.smallUrl(), clock.now());
+                    long id = locations.save(location);
+                    return LocationDetails.of(id, location);
+                });
+        if (!result.replayed()) {
+            LOG.log(System.Logger.Level.INFO, () -> "Ubicación creada locationId=" + result.body().id()
+                    + " imageStatus=" + result.body().imageStatus() + " available=" + result.body().available());
+        }
+        return result;
     }
 }

@@ -53,6 +53,10 @@ import cr.ac.tec.pokearena.domain.rule.DeckRules;
  */
 public class CreateDeckUseCase {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(CreateDeckUseCase.class.getName());
+
     private final IdempotencyGuard idempotency;
     private final PlayerCardRepository playerCards;
     private final DeckRepository decks;
@@ -128,6 +132,8 @@ public class CreateDeckUseCase {
                 return details;
             });
             // Mensaje 27 del diagrama A.7: commit. Mensaje 34: el resultado para la API (201 con el deck).
+            LOG.log(System.Logger.Level.INFO, () -> "Deck creado deckId=" + created.id() + " playerId="
+                    + command.playerId() + " cards=" + created.cards().size());
             return IdempotentResult.executed(request, created);
         } catch (IdempotencyConflictException conflict) {
             // Mensajes 31 a 33 del diagrama A.7 (rama "Conflicto de idempotencia"): otra solicitud con la misma
