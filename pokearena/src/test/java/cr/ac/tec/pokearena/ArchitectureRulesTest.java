@@ -34,6 +34,7 @@ class ArchitectureRulesTest {
     private static final String DOMAIN_REPOSITORY = BASE + ".domain.repository..";
     private static final String INFRASTRUCTURE = BASE + ".infrastructure..";
     private static final String INFRASTRUCTURE_IDENTITY = BASE + ".infrastructure.identity..";
+    private static final String INFRASTRUCTURE_SECRETS = BASE + ".infrastructure.secrets..";
 
     // Bloque de reglas 1, 2 y 4: quién puede usar a quién. Solo cuentan las dependencias
     // entre capas; las bibliotecas externas se revisan en las reglas siguientes.
@@ -118,6 +119,15 @@ class ArchitectureRulesTest {
             .should().dependOnClassesThat().resideInAPackage("com.nimbusds..")
             .because("RES-01: la biblioteca JWT solo ejecuta la firma y la verificación en "
                     + "infrastructure.identity; las demás capas usan TokenIssuer y TokenVerifier");
+
+    // Fase 4 del Sprint 4: el SDK de Azure solo se usa para leer los secretos del Key Vault con el perfil azure.
+    // El resto de la aplicación recibe los valores como propiedades y no sabe de dónde vinieron.
+    @ArchTest
+    static final ArchRule azureSdkOnlyInSecrets = noClasses()
+            .that().resideOutsideOfPackage(INFRASTRUCTURE_SECRETS)
+            .should().dependOnClassesThat().resideInAPackage("com.azure..")
+            .because("Fase 4: el SDK de Azure solo lee los secretos en infrastructure.secrets; las demás capas "
+                    + "reciben propiedades");
 
     // Sección 4.1: "todos los puertos de persistencia viven en domain.repository; los demás puertos, en
     // application.port". Un puerto de persistencia es una interfaz *Repository; su implementación JDBC
