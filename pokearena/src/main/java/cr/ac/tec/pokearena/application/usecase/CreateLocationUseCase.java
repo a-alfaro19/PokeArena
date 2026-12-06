@@ -42,6 +42,11 @@ import cr.ac.tec.pokearena.domain.rule.LocationFieldRules;
  *   <li>Miniatura (ADR-002, síncrona): si falla, la ubicación se guarda igual, no disponible y con
  *       {@code PENDING_RETRY}, igual que una carta.</li>
  * </ul>
+ *
+ * <h2>Un método por responsabilidad (Refactory SP3)</h2>
+ * Igual que {@link CreateCardUseCase}: {@link #validate} (pasos 5 a 7), {@link #storeImages} (pasos 8 y 9),
+ * {@link #saveLocation} (paso 10) y {@link #publish} (evento después del commit). El comportamiento observable
+ * no cambió; ver {@code docs/refactor-sp3-cambios.md}.
  */
 public class CreateLocationUseCase {
 
@@ -88,6 +93,25 @@ public class CreateLocationUseCase {
             return previous.get();
         }
 
+        ValidLocation valid = validate(command);
+        StoredImages stored = storeImages(valid.image());
+        IdempotentResult<LocationDetails> result = saveLocation(request, valid, stored);
+        publish(result);
+
+        // Paso 11 (mensajes 32 y 33): con el resultado, la API responde 201 con la ubicación.
+        return result;
+    }
+
+    /**
+     * Datos ya validados de la solicitud: lo único que necesitan los pasos siguientes.
+     *
+     * @param effect el efecto validado, o {@code null} si la ubicación no tiene (es opcional)
+     */
+    private record ValidLocation(LocationFields fields, LocationEffect effect, ValidatedImage image) {
+    }
+
+    /** Validación (pasos 5 a 7), en el orden del diagrama: campos, efecto e imagen. Nada se guarda todavía. */
+    private ValidLocation validate(CreateLocationCommand command) {
         // Paso 5 (mensaje 17): nombre, descripción, límite de cartas y energía extra según su modalidad.
         LocationFields fields = LocationFieldRules.validate(command.name(), command.description(),
                 command.cardLimit(), command.extraEnergyMode(), command.extraEnergyAmount());
@@ -99,33 +123,46 @@ public class CreateLocationUseCase {
                 input.map(EffectInput::parameters).orElse(null));
 
         // Paso 7 (mensajes 22 y 23): formato real, peso, proporción 4:3 y resolución mínima.
-        if (command.image() == null || command.image().length == 0) {
+        return new ValidLocation(fields, effect.orElse(null), validateImage(command.image()));
+    }
+
+    private ValidatedImage validateImage(byte[] image) {
+        if (image == null || image.length == 0) {
             throw ValidationException.missingField(LocationFieldRules.IMAGE_FIELD,
                     "Debe subir la imagen de la ubicación.");
         }
-        ValidatedImage image = imageProcessor.validate(command.image(), ImageRules.LOCATION);
+        return imageProcessor.validate(image, ImageRules.LOCATION);
+    }
 
+    /** Efectos externos (pasos 8 y 9), fuera de la transacción. */
+    private StoredImages storeImages(ValidatedImage image) {
         // Paso 8 (mensajes 24 y 25): miniatura de 320 x 240, síncrona (ADR-002). Si falla, null:
         // la ubicación se guardará no disponible y con PENDING_RETRY.
         byte[] thumbnail = imageCreation.thumbnailOrPending(image, ImageRules.LOCATION);
 
-        // Paso 9 (mensajes 26 y 27): guardar la versión grande y la pequeña, fuera de la transacción.
-        StoredImages stored = imageStorage.save(ImageRules.LOCATION, image, thumbnail);
+        // Paso 9 (mensajes 26 y 27): guardar la versión grande y la pequeña.
+        return imageStorage.save(ImageRules.LOCATION, image, thumbnail);
+    }
 
-        // Paso 10 (mensajes 28 a 31): una sola transacción con la ubicación y la clave de idempotencia.
-        // Si falla, se revierte y se borran los archivos; si otra solicitud igual ganó, se repite su respuesta.
-        // Paso 11 (mensajes 32 y 33): con el resultado, la API responde 201 con la ubicación.
-        IdempotentResult<LocationDetails> result = imageCreation.commitOrCompensate(request, stored,
-                LocationDetails.class, () -> {
-                    Location location = Location.create(fields, effect.orElse(null), stored.largeUrl(),
-                            stored.smallUrl(), clock.now());
-                    long id = locations.save(location);
-                    return LocationDetails.of(id, location);
-                });
+    /**
+     * Persistencia (paso 10, mensajes 28 a 31): una sola transacción con la ubicación y la clave de idempotencia.
+     * Si falla, se revierte y se borran los archivos; si otra solicitud igual ganó, se repite su respuesta.
+     */
+    private IdempotentResult<LocationDetails> saveLocation(IdempotentRequest request, ValidLocation valid,
+            StoredImages stored) {
+        return imageCreation.commitOrCompensate(request, stored, LocationDetails.class, () -> {
+            Location location = Location.create(valid.fields(), valid.effect(), stored.largeUrl(),
+                    stored.smallUrl(), clock.now());
+            long id = locations.save(location);
+            return LocationDetails.of(id, location);
+        });
+    }
+
+    /** Después del commit: registra el evento (sección 5.6), solo si esta solicitud creó la ubicación. */
+    private static void publish(IdempotentResult<LocationDetails> result) {
         if (!result.replayed()) {
             LOG.log(System.Logger.Level.INFO, () -> "Ubicación creada locationId=" + result.body().id()
                     + " imageStatus=" + result.body().imageStatus() + " available=" + result.body().available());
         }
-        return result;
     }
 }
