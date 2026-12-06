@@ -25,6 +25,15 @@ public final class MatchSearchException extends DomainException {
                 "Ya tienes la búsqueda " + searchId + " abierta con el deck " + deckId + ".");
     }
 
+    /**
+     * Había otra espera abierta al insertar, pero se canceló o venció antes de poder reutilizarla. Mismo
+     * tipo que {@link #alreadyOpen}: el conflicto fue real, y el cliente puede volver a intentar.
+     */
+    public static MatchSearchException openSearchJustClosed() {
+        return new MatchSearchException(ErrorType.SEARCH_ALREADY_OPEN,
+                "Tu búsqueda anterior se cerró mientras se creaba esta. Vuelve a intentarlo.");
+    }
+
     public static MatchSearchException insufficientCubes(long balance, long minimum) {
         return new MatchSearchException(ErrorType.INSUFFICIENT_CUBES,
                 "Tienes " + balance + " cubos y necesitas al menos " + minimum + ". Compra cubos para continuar.");

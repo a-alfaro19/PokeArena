@@ -23,6 +23,10 @@ import cr.ac.tec.pokearena.domain.rule.AdminIdentities;
  */
 public class PlayerAccountService {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(PlayerAccountService.class.getName());
+
     private final UnitOfWork unitOfWork;
     private final PlayerRepository players;
     private final AdminIdentities adminIdentities;
@@ -55,7 +59,7 @@ public class PlayerAccountService {
         Role configuredRole = adminIdentities.roleFor(identity);
         NewPlayer candidate = new NewPlayer(displayName, email, configuredRole, clock.now());
 
-        return unitOfWork.execute(() -> {
+        PlayerAccount result = unitOfWork.execute(() -> {
             // Paso 5 del diagrama A.4: buscar el jugador por proveedor y sub, o crearlo si no existe.
             PlayerAccount account = players.findOrCreate(identity, candidate);
             Player player = account.player();
@@ -66,7 +70,13 @@ public class PlayerAccountService {
                 return account;
             }
             players.updateRole(player.id(), configuredRole);
+            LOG.log(System.Logger.Level.INFO, () -> "Rol actualizado playerId=" + player.id() + " role=" + configuredRole);
             return account.withRole(configuredRole);
         });
+        if (result.created()) {
+            LOG.log(System.Logger.Level.INFO, () -> "Cuenta creada playerId=" + result.player().id() + " provider="
+                    + identity.provider() + " role=" + result.player().role());
+        }
+        return result;
     }
 }

@@ -30,6 +30,10 @@ import cr.ac.tec.pokearena.domain.repository.DeckRepository;
  */
 public class ListMyDecksUseCase {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(ListMyDecksUseCase.class.getName());
+
     private final Pagination pagination;
     private final DeckRepository decks;
 
@@ -48,6 +52,7 @@ public class ListMyDecksUseCase {
 
         // Mensajes 8 y 9 del diagrama A.8: DeckRepository.findByPlayer, id mayor al cursor, límite más uno.
         List<StoredDeck> rows = decks.findByPlayer(command.playerId(), page.afterId(), page.fetchSize());
+        LOG.log(System.Logger.Level.DEBUG, () -> "Listado de decks rows=" + rows.size());
 
         // Mensajes 10 y 11 del diagrama A.8: Pagination.toPage recorta la fila extra y arma nextCursor.
         // Mensaje 12 del diagrama A.8: la página de DeckSummary vuelve a la API.

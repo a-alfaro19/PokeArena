@@ -1,3 +1,8 @@
 # Mensajes claros cuando la aplicación no puede arrancar (Spring Boot "FailureAnalyzer").
 org.springframework.boot.diagnostics.FailureAnalyzer=\
-cr.ac.tec.pokearena.infrastructure.identity.JwtSecretFailureAnalyzer
+cr.ac.tec.pokearena.infrastructure.identity.JwtSecretFailureAnalyzer,\
+cr.ac.tec.pokearena.infrastructure.secrets.KeyVaultFailureAnalyzer
+
+# Perfil azure: lee los secretos de Azure Key Vault antes de crear los beans (Fase 4 del Sprint 4).
+org.springframework.boot.EnvironmentPostProcessor=\
+cr.ac.tec.pokearena.infrastructure.secrets.KeyVaultEnvironmentPostProcessor

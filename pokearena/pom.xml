@@ -35,7 +35,20 @@
 		<!-- Imágenes (sección 3): tampoco las administra Spring Boot. -->
 		<thumbnailator.version>0.4.21</thumbnailator.version>
 		<twelvemonkeys.version>3.15.3</twelvemonkeys.version>
+		<!-- SDK de Azure (perfil azure, Key Vault): sus versiones las fija el BOM oficial. -->
+		<azure-sdk-bom.version>1.3.10</azure-sdk-bom.version>
 	</properties>
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>com.azure</groupId>
+				<artifactId>azure-sdk-bom</artifactId>
+				<version>${azure-sdk-bom.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
 	<dependencies>
 		<!-- Capa API: controladores REST y servidor embebido. -->
 		<dependency>
@@ -95,6 +108,36 @@
 			<groupId>com.twelvemonkeys.imageio</groupId>
 			<artifactId>imageio-webp</artifactId>
 			<version>${twelvemonkeys.version}</version>
+		</dependency>
+
+		<!-- Secretos en Azure Key Vault con identidad administrada (perfil azure, desactivado por
+		     defecto). SDK directo y no Spring Cloud Azure: este último solo declara compatibilidad
+		     con Spring Boot 4.0.x. Solo se usa en infrastructure.secrets; ArchUnit lo verifica.
+		     Se excluye el cliente HTTP con Netty: Spring Boot ya fija la versión de Netty para
+		     Lettuce (Redis) y mezclarlas es frágil. Se usa el HttpClient del JDK. -->
+		<dependency>
+			<groupId>com.azure</groupId>
+			<artifactId>azure-identity</artifactId>
+			<exclusions>
+				<exclusion>
+					<groupId>com.azure</groupId>
+					<artifactId>azure-core-http-netty</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>com.azure</groupId>
+			<artifactId>azure-security-keyvault-secrets</artifactId>
+			<exclusions>
+				<exclusion>
+					<groupId>com.azure</groupId>
+					<artifactId>azure-core-http-netty</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>com.azure</groupId>
+			<artifactId>azure-core-http-jdk-httpclient</artifactId>
 		</dependency>
 
 		<!-- Pruebas: JUnit 5, AssertJ y soporte de Spring. -->

@@ -25,6 +25,10 @@ import cr.ac.tec.pokearena.domain.rule.BotOfferRules;
 
 /** Aceptación idempotente del bot, US 47, A.13. La preparación comparte la transacción de la búsqueda. */
 public final class AcceptBotMatchUseCase {
+
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(AcceptBotMatchUseCase.class.getName());
     private final MatchSearchRepository searches;
     private final DeckRepository decks;
     private final BotOfferRules offers;
@@ -61,8 +65,13 @@ public final class AcceptBotMatchUseCase {
         Instant now = clock.now();
         try {
             var details = uow.execute(() -> accept(request, id, now));
+            // Sección 5.6: "partida creada", después del commit.
+            LOG.log(System.Logger.Level.INFO, () -> "Partida creada matchId=" + details.matchId() + " context="
+                    + details.context() + " vsBot=true searchId=" + id);
             return IdempotentResult.executed(request, details);
         } catch (LocationsUnavailableException unavailable) {
+            LOG.log(System.Logger.Level.WARNING, () -> "Partida contra el bot sin ubicaciones disponibles searchId="
+                    + id);
             throw MatchSearchException.preparationFailed();
         } catch (IdempotencyConflictException conflict) {
             return keys.resolveConflict(request, MatchSearchDetails.class);

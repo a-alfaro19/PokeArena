@@ -1,0 +1,35 @@
+# =============================================================================
+# Propósito: modo de logs en archivo para docker-compose.yml (Fase 2 del Sprint 4).
+# Responsabilidades: activar LOG_MODE=file en las dos instancias de la API y montar un volumen DEDICADO y
+# separado del resto de los datos para sus logs.
+#
+# Uso (PowerShell, desde la carpeta pokearena):
+#   docker compose -f docker-compose.yml -f docker-compose.logs.yml up --build
+#   docker run --rm -v pokearena_logs:/logs alpine ls -l /logs     # ver los archivos
+#
+# Decisiones:
+#  - Es un archivo aparte: sin él, los logs van a la consola (docker compose logs) y no se crea el volumen.
+#  - Cada instancia tiene su hostname fijo (api1, api2), que da nombre a su archivo (api1.log, api2.log):
+#    las dos comparten el volumen sin escribir el mismo archivo ni competir al rotarlo.
+#  - La imagen crea /var/log/pokearena con el usuario sin privilegios como dueño, y el volumen nuevo hereda
+#    ese dueño al montarse (Dockerfile).
+# =============================================================================
+services:
+  api1:
+    hostname: api1
+    environment:
+      LOG_MODE: file
+      LOG_DIR: /var/log/pokearena
+    volumes:
+      - logs:/var/log/pokearena
+
+  api2:
+    hostname: api2
+    environment:
+      LOG_MODE: file
+      LOG_DIR: /var/log/pokearena
+    volumes:
+      - logs:/var/log/pokearena
+
+volumes:
+  logs:

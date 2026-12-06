@@ -21,6 +21,8 @@ import cr.ac.tec.pokearena.application.port.InitialCollectionDelivery;
 import cr.ac.tec.pokearena.application.port.InitialCollectionStatus;
 import cr.ac.tec.pokearena.application.port.TokenIssuer;
 import cr.ac.tec.pokearena.application.port.UnitOfWork;
+import cr.ac.tec.pokearena.domain.error.AuthorizationException;
+import cr.ac.tec.pokearena.domain.error.ErrorType;
 import cr.ac.tec.pokearena.domain.model.Player;
 import cr.ac.tec.pokearena.domain.model.ProviderIdentity;
 import cr.ac.tec.pokearena.domain.model.Role;
@@ -200,7 +202,8 @@ class PlayerAccountServiceTest {
             IssueDevSessionUseCase useCase = new IssueDevSessionUseCase(service(Set.of()), recordingDelivery, issuer);
 
             assertThatThrownBy(() -> useCase.execute(Role.ADMIN))
-                    .isInstanceOf(IllegalStateException.class)
+                    .isInstanceOfSatisfying(AuthorizationException.class,
+                            error -> assertThat(error.type()).isEqualTo(ErrorType.FORBIDDEN))
                     .hasMessageContaining("app.admin.identities");
         }
 

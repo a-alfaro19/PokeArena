@@ -50,8 +50,18 @@ import cr.ac.tec.pokearena.domain.rule.DeckRules;
  *       {@code UnitOfWork} revierte el deck, sus cartas y la clave juntos.</li>
  *   <li>Nombre repetido y reintentos: ver {@link #execute}.</li>
  * </ul>
+ *
+ * <h2>Un método por responsabilidad (Refactory SP3)</h2>
+ * {@link #execute} solo encadena los mensajes de A.7; cada paso es un método con una sola responsabilidad:
+ * {@link #ownedCards} (consulta y regla de dominio: mensajes 19 a 21) y {@link #saveDeck} (persistencia y sus
+ * dos ramas de error: mensajes 22 a 33). La validación de la forma ya era una sola llamada a
+ * {@link DeckRules#validateShape}. El comportamiento observable no cambió; ver {@code docs/refactor-sp3-cambios.md}.
  */
 public class CreateDeckUseCase {
+
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(CreateDeckUseCase.class.getName());
 
     private final IdempotencyGuard idempotency;
     private final PlayerCardRepository playerCards;
@@ -104,16 +114,32 @@ public class CreateDeckUseCase {
         // códigos no vacíos y repetidas.
         NewDeck deck = DeckRules.validateShape(command.playerId(), command.name(), command.cards(), now);
 
-        // Mensajes 19 y 20 del diagrama A.7: PlayerCardRepository.findOwnedCards, UNA consulta por la clave
-        // (player_id, card_code) que devuelve las cartas poseídas con sus datos.
-        List<Card> owned = playerCards.findOwnedCards(command.playerId(), deck.cardCodes()).stream()
+        // Mensajes 19 a 21 del diagrama A.7: cartas poseídas y regla de posesión.
+        List<Card> owned = ownedCards(deck);
+
+        // Mensajes 22 a 34 del diagrama A.7: persistencia, sus dos ramas de error y el resultado.
+        return saveDeck(request, deck, owned);
+    }
+
+    /**
+     * Consulta y regla de dominio. Mensajes 19 y 20 del diagrama A.7: PlayerCardRepository.findOwnedCards, UNA
+     * consulta por la clave (player_id, card_code) que devuelve las cartas poseídas con sus datos. Mensaje 21:
+     * DeckRules.checkOwnership, todas las cartas deben estar poseídas.
+     */
+    private List<Card> ownedCards(NewDeck deck) {
+        List<Card> owned = playerCards.findOwnedCards(deck.playerId(), deck.cardCodes()).stream()
                 .map(OwnedCard::stored)
                 .map(StoredCard::card)
                 .toList();
-
-        // Mensaje 21 del diagrama A.7: DeckRules.checkOwnership, todas las cartas deben estar poseídas.
         DeckRules.checkOwnership(deck.cardCodes(), owned.stream().map(card -> card.code().value()).toList());
+        return owned;
+    }
 
+    /**
+     * Persistencia (mensajes 22 a 34 del diagrama A.7): el deck, sus cartas y la clave de idempotencia en una sola
+     * transacción, con las ramas "Conflicto de idempotencia" y "Nombre repetido" resueltas después del rollback.
+     */
+    private IdempotentResult<DeckDetails> saveDeck(IdempotentRequest request, NewDeck deck, List<Card> owned) {
         try {
             // Mensaje 22 del diagrama A.7: UnitOfWork.execute, una sola transacción.
             DeckDetails created = unitOfWork.execute(() -> {
@@ -128,6 +154,8 @@ public class CreateDeckUseCase {
                 return details;
             });
             // Mensaje 27 del diagrama A.7: commit. Mensaje 34: el resultado para la API (201 con el deck).
+            LOG.log(System.Logger.Level.INFO, () -> "Deck creado deckId=" + created.id() + " playerId="
+                    + deck.playerId() + " cards=" + created.cards().size());
             return IdempotentResult.executed(request, created);
         } catch (IdempotencyConflictException conflict) {
             // Mensajes 31 a 33 del diagrama A.7 (rama "Conflicto de idempotencia"): otra solicitud con la misma

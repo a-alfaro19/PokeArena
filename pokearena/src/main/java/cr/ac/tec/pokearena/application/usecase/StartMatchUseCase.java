@@ -34,6 +34,10 @@ import cr.ac.tec.pokearena.domain.rule.TurnStartRules;
  */
 public final class StartMatchUseCase implements StartMatch {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(StartMatchUseCase.class.getName());
+
     private static final String LOCATIONS_SEED_PURPOSE = "locations";
 
     private final RandomSource random;
@@ -90,7 +94,11 @@ public final class StartMatchUseCase implements StartMatch {
                 settings.initialBet(), TurnStartRules.FIRST_TURN, now, turnDurationSeconds, now, assignedLocations,
                 participants);
         // A.14, mensajes 24 a 28 (pasos 6 y 7): guardar una vez y devolver el id al llamador.
-        return new MatchStarted(matches.save(initial));
+        MatchStarted started = new MatchStarted(matches.save(initial));
+        // DEBUG: todavía dentro de la transacción del llamador. "Partida creada" (INFO) lo registra quien la
+        // inició, después del commit, para no anunciar una partida que luego se revierte.
+        LOG.log(System.Logger.Level.DEBUG, () -> "Partida preparada matchId=" + started.matchId() + " vsBot=" + vsBot);
+        return started;
     }
 
     private MatchParticipant participant(int seat, MatchSeat request, long matchSeed,

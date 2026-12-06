@@ -6,6 +6,7 @@ import cr.ac.tec.pokearena.application.port.AuthenticatedUser;
 import cr.ac.tec.pokearena.application.port.InitialCollectionDelivery;
 import cr.ac.tec.pokearena.application.port.InitialCollectionStatus;
 import cr.ac.tec.pokearena.application.port.TokenIssuer;
+import cr.ac.tec.pokearena.domain.error.AuthorizationException;
 import cr.ac.tec.pokearena.domain.model.Player;
 import cr.ac.tec.pokearena.domain.model.PlayerAccount;
 import cr.ac.tec.pokearena.domain.model.ProviderIdentity;
@@ -24,6 +25,10 @@ import cr.ac.tec.pokearena.domain.model.Role;
  * Así se prueba la misma regla que usará el inicio de sesión con Google.
  */
 public class IssueDevSessionUseCase {
+
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(IssueDevSessionUseCase.class.getName());
 
     /** Identificador en el proveedor dev del administrador de prueba. */
     public static final String DEV_ADMIN_SUBJECT = "dev-admin";
@@ -58,11 +63,11 @@ public class IssueDevSessionUseCase {
                 admin ? "Administrador de prueba" : "Jugador de prueba", null);
         Player player = account.player();
 
-        // Si la configuración no le da a la identidad el rol pedido, es un error de configuración:
-        // se detiene aquí en lugar de entregar credenciales con un rol distinto al solicitado.
+        // Si la configuración no le da a la identidad el rol pedido, no se entregan credenciales con un rol
+        // distinto al solicitado: es un 403 (FORBIDDEN), y el mensaje dice qué configuración revisar.
         if (player.role() != requestedRole) {
-            throw new IllegalStateException("La identidad " + identity + " tiene el rol " + player.role()
-                    + " y se pidió " + requestedRole + ". Revise app.admin.identities del perfil dev.");
+            throw AuthorizationException.forbidden("La identidad de prueba " + identity.subject() + " tiene el rol "
+                    + player.role() + " y se pidió " + requestedRole + ". Revise app.admin.identities del perfil dev.");
         }
 
         // El jugador de prueba recibe la colección inicial por la misma vía que el inicio de sesión, para
@@ -73,6 +78,8 @@ public class IssueDevSessionUseCase {
         InitialCollectionStatus collection = admin ? null : initialCollection.deliver(account);
 
         Session session = new Session(player, tokenIssuer.issue(new AuthenticatedUser(player.id(), player.role())));
+        LOG.log(System.Logger.Level.INFO, () -> "Sesión de prueba emitida playerId=" + player.id() + " role="
+                + player.role() + " initialCollection=" + collection);
         return new DevSessionResult(session, collection);
     }
 }

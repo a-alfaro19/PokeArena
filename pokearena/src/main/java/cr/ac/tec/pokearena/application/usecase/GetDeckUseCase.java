@@ -27,6 +27,10 @@ import cr.ac.tec.pokearena.domain.repository.DeckRepository;
  */
 public class GetDeckUseCase {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(GetDeckUseCase.class.getName());
+
     /** Mismo mensaje para un deck inexistente y para uno ajeno: no se revela si existe. */
     static final String NOT_FOUND_MESSAGE = "El deck no existe.";
 
@@ -45,6 +49,7 @@ public class GetDeckUseCase {
         // Mensajes 20 y 21 del diagrama A.8: DeckRepository.findByIdAndPlayer, el deck con sus 12 cartas.
         // Mensaje 25 del diagrama A.8: vacío si no existe o si es de otro jugador.
         Optional<Deck> deck = deckId.flatMap(id -> decks.findByIdAndPlayer(id, command.playerId()));
+        LOG.log(System.Logger.Level.DEBUG, () -> "Consulta de deck found=" + deck.isPresent());
 
         // Mensajes 22 y 23 del diagrama A.8: DeckDetails para la API, que responde 200.
         // Mensajes 26 y 27 del diagrama A.8: DECK_NOT_FOUND, que la API responde con 404.

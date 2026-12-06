@@ -51,6 +51,10 @@ import cr.ac.tec.pokearena.domain.rule.CardSearchRules;
  */
 public class SearchCardsUseCase {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(SearchCardsUseCase.class.getName());
+
     private final Pagination pagination;
     private final CardCatalogRepository catalog;
     private final CardRepository cards;
@@ -82,6 +86,8 @@ public class SearchCardsUseCase {
         // Mensajes 18 y 19: consultar la página en la caché.
         CatalogCacheKey key = CatalogPageKeys.of(CatalogCacheKey.ADMIN_SEARCH, criteria, page);
         Optional<Page<CardDetails>> cached = cache.get(key, CardDetails.class);
+        // DEBUG: acierto o fallo de la caché, útil para diagnosticar sin ensuciar INFO.
+        LOG.log(System.Logger.Level.DEBUG, () -> "Búsqueda de cartas cache=" + (cached.isPresent() ? "HIT" : "MISS"));
         if (cached.isPresent()) {
             return cached.get();
         }

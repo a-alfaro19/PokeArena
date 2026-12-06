@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Test;
 
 import cr.ac.tec.pokearena.application.port.InitialCollectionStatus;
 import cr.ac.tec.pokearena.application.port.UnitOfWork;
+import cr.ac.tec.pokearena.domain.error.AuthenticationException;
+import cr.ac.tec.pokearena.domain.error.ErrorType;
 import cr.ac.tec.pokearena.domain.model.CubeMovement;
 import cr.ac.tec.pokearena.domain.model.CubeMovementReason;
 import cr.ac.tec.pokearena.domain.model.NewPlayer;
@@ -200,10 +202,11 @@ class DeliverInitialCollectionUseCaseTest {
         }
 
         @Test
-        @DisplayName("Un jugador inexistente es un error de quien invoca: IllegalStateException")
+        @DisplayName("Un jugador inexistente es NOT_AUTHENTICATED: la cuenta de la sesión ya no existe")
         void unknownPlayer() {
             assertThatThrownBy(() -> useCase(RULES).execute(UUID.randomUUID()))
-                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("No existe el jugador");
+                    .isInstanceOfSatisfying(AuthenticationException.class,
+                            error -> assertThat(error.type()).isEqualTo(ErrorType.NOT_AUTHENTICATED));
         }
 
         @Test

@@ -31,9 +31,11 @@ FROM eclipse-temurin:21-jre
 WORKDIR /app
 
 # Usuario sin privilegios. La carpeta de imágenes es el volumen compartido por las 2 instancias
-# (sección 9); se crea aquí con el dueño correcto para que el volumen la herede al montarse vacío.
+# (sección 9), y la de logs el volumen del modo archivo (docker-compose.logs.yml); se crean aquí con el
+# dueño correcto para que cada volumen lo herede al montarse vacío.
 RUN groupadd --system pokearena && useradd --system --gid pokearena --home-dir /app pokearena \
-    && mkdir -p /data/images && chown -R pokearena:pokearena /data /app
+    && mkdir -p /data/images /var/log/pokearena \
+    && chown -R pokearena:pokearena /data /app /var/log/pokearena
 USER pokearena
 
 COPY --from=build --chown=pokearena:pokearena /workspace/app.jar /app/app.jar

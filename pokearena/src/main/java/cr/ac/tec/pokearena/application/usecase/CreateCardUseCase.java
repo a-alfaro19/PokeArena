@@ -46,10 +46,21 @@ import cr.ac.tec.pokearena.domain.rule.ImageRules;
  *       efectos externos (se borran los archivos).</li>
  *   <li><b>Responder</b> (paso 11): la API responde con el status y la ficha.</li>
  * </ol>
- * Cada paso lleva un comentario con su número en la tabla de 7.1 y sus mensajes en el diagrama.
  * Lo que es idéntico en todas las historias que crean una entidad con imagen (la miniatura que puede
  * fallar y la transacción con la clave, la compensación y el conflicto) vive en
  * {@link ImageCreationSteps}; el caso de uso lo llama en el paso que corresponde.
+ *
+ * <h2>Un método por responsabilidad (Refactory SP3)</h2>
+ * {@link #execute} solo encadena los pasos; cada uno es un método con una sola responsabilidad y su número
+ * de paso del diagrama A.1:
+ * <ul>
+ *   <li>{@link #validate} (pasos 5 a 7, validación): campos, habilidad e imagen, en ese orden.</li>
+ *   <li>{@link #storeImages} (pasos 8 y 9, efectos externos): miniatura y archivos.</li>
+ *   <li>{@link #saveCard} (paso 10, regla de dominio y persistencia): consecutivo, evolución y carta.</li>
+ *   <li>{@link #publish} (después del commit): invalidar la caché del catálogo y registrar el evento.</li>
+ * </ul>
+ * El comportamiento observable no cambió; los nombres anteriores y nuevos están en
+ * {@code docs/refactor-sp3-cambios.md}.
  *
  * <h2>Decisiones</h2>
  * <ul>
@@ -63,6 +74,10 @@ import cr.ac.tec.pokearena.domain.rule.ImageRules;
  * </ul>
  */
 public class CreateCardUseCase {
+
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(CreateCardUseCase.class.getName());
 
     private final IdempotencyGuard idempotency;
     private final ImageCreationSteps imageCreation;
@@ -105,6 +120,24 @@ public class CreateCardUseCase {
             return previous.get();
         }
 
+        ValidCard valid = validate(command);
+        StoredImages stored = storeImages(valid.image());
+        IdempotentResult<CardDetails> result = saveCard(request, valid, stored);
+        publish(result);
+
+        // Paso 11 (mensajes 32 y 33): con el resultado, la API responde 201 con la ficha.
+        return result;
+    }
+
+    /** Datos ya validados de la solicitud: lo único que necesitan los pasos siguientes. */
+    private record ValidCard(CardFields fields, Ability ability, ValidatedImage image) {
+    }
+
+    /**
+     * Validación (pasos 5 a 7). Nada se guarda todavía, y el orden de los errores es el del diagrama:
+     * primero los campos, luego la habilidad y por último la imagen.
+     */
+    private ValidCard validate(CreateCardCommand command) {
         // Paso 5 (mensajes 17 a 19): nombre, costo, poder, tipo y rareza.
         CardFields fields = CardFieldRules.validate(command.name(), command.cost(), command.power(),
                 command.typeCode(), command.rarityCode(), catalog.findAllTypes(), catalog.findAllRarities());
@@ -114,38 +147,7 @@ public class CreateCardUseCase {
         Ability ability = validateAbility(command.abilityCode());
 
         // Paso 7 (mensajes 22 y 23): formato real, peso, proporción 5:7 y resolución mínima.
-        if (command.image() == null || command.image().length == 0) {
-            throw ValidationException.missingField(CardFieldRules.IMAGE_FIELD, "Debe subir la imagen de la carta.");
-        }
-        ValidatedImage image = imageProcessor.validate(command.image(), ImageRules.CARD);
-
-        // Paso 8 (mensajes 24 y 25): miniatura de 200 x 280, síncrona (ADR-002). Si falla, null:
-        // la carta se guardará no disponible y con PENDING_RETRY.
-        byte[] thumbnail = imageCreation.thumbnailOrPending(image, ImageRules.CARD);
-
-        // Paso 9 (mensajes 26 y 27): guardar la versión grande y la pequeña, fuera de la transacción.
-        StoredImages stored = imageStorage.save(ImageRules.CARD, image, thumbnail);
-
-        // Paso 10 (mensajes 28 a 31): una sola transacción con la carta y la clave de idempotencia.
-        // Si falla, se revierte y se borran los archivos; si otra solicitud igual ganó, se repite su respuesta.
-        IdempotentResult<CardDetails> result = imageCreation.commitOrCompensate(request, stored, CardDetails.class, () -> {
-            // Consecutivo del tipo: si la transacción se revierte, no se consume.
-            CardCode code = CardCode.of(fields.type().code(), cards.nextNumber(fields.type().code()));
-            // Evolución contra el código real que va a recibir la carta.
-            EvolutionRules.check(code, ability, cards::evolutionTargetOf);
-            Card card = Card.create(code, fields, ability, stored.largeUrl(), stored.smallUrl(), clock.now());
-            cards.save(card);
-            return CardDetails.of(card);
-        });
-
-        // Después de confirmar la transacción (sección 9, "Invalidación"): incrementar catalog:version para
-        // que la carta nueva aparezca en el catálogo y en la búsqueda sin esperar el vencimiento de las
-        // páginas cacheadas. Fuera de la transacción: Redis no participa en ella, y una falla de la caché
-        // nunca revierte ni rechaza una carta ya guardada.
-        catalogCache.invalidate();
-
-        // Paso 11 (mensajes 32 y 33): con el resultado, la API responde 201 con la ficha.
-        return result;
+        return new ValidCard(fields, ability, validateImage(command.image()));
     }
 
     private Ability validateAbility(String abilityCode) {
@@ -155,5 +157,54 @@ public class CreateCardUseCase {
         }
         return abilities.findActiveByCode(abilityCode).orElseThrow(() -> ValidationException.unknownAbility(
                 CardFieldRules.ABILITY_FIELD, "La habilidad '" + abilityCode + "' no existe."));
+    }
+
+    private ValidatedImage validateImage(byte[] image) {
+        if (image == null || image.length == 0) {
+            throw ValidationException.missingField(CardFieldRules.IMAGE_FIELD, "Debe subir la imagen de la carta.");
+        }
+        return imageProcessor.validate(image, ImageRules.CARD);
+    }
+
+    /** Efectos externos (pasos 8 y 9), fuera de la transacción. */
+    private StoredImages storeImages(ValidatedImage image) {
+        // Paso 8 (mensajes 24 y 25): miniatura de 200 x 280, síncrona (ADR-002). Si falla, null:
+        // la carta se guardará no disponible y con PENDING_RETRY.
+        byte[] thumbnail = imageCreation.thumbnailOrPending(image, ImageRules.CARD);
+
+        // Paso 9 (mensajes 26 y 27): guardar la versión grande y la pequeña.
+        return imageStorage.save(ImageRules.CARD, image, thumbnail);
+    }
+
+    /**
+     * Regla de dominio y persistencia (paso 10, mensajes 28 a 31): una sola transacción con la carta y la clave
+     * de idempotencia. Si falla, se revierte y se borran los archivos; si otra solicitud igual ganó, se repite
+     * su respuesta.
+     */
+    private IdempotentResult<CardDetails> saveCard(IdempotentRequest request, ValidCard valid, StoredImages stored) {
+        return imageCreation.commitOrCompensate(request, stored, CardDetails.class, () -> {
+            // Consecutivo del tipo: si la transacción se revierte, no se consume.
+            CardCode code = CardCode.of(valid.fields().type().code(), cards.nextNumber(valid.fields().type().code()));
+            // Evolución contra el código real que va a recibir la carta.
+            EvolutionRules.check(code, valid.ability(), cards::evolutionTargetOf);
+            Card card = Card.create(code, valid.fields(), valid.ability(), stored.largeUrl(), stored.smallUrl(),
+                    clock.now());
+            cards.save(card);
+            return CardDetails.of(card);
+        });
+    }
+
+    /**
+     * Después de confirmar la transacción (sección 9, "Invalidación"): incrementar catalog:version para que la
+     * carta nueva aparezca en el catálogo y en la búsqueda sin esperar el vencimiento de las páginas cacheadas.
+     * Fuera de la transacción: Redis no participa en ella, y una falla de la caché nunca revierte ni rechaza una
+     * carta ya guardada. Luego se registra el evento (sección 5.6), solo si esta solicitud creó la carta.
+     */
+    private void publish(IdempotentResult<CardDetails> result) {
+        catalogCache.invalidate();
+        if (!result.replayed()) {
+            LOG.log(System.Logger.Level.INFO, () -> "Carta creada code=" + result.body().code() + " imageStatus="
+                    + result.body().imageStatus() + " available=" + result.body().available());
+        }
     }
 }

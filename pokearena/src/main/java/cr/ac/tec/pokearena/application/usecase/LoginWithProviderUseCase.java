@@ -57,6 +57,10 @@ import cr.ac.tec.pokearena.domain.model.PlayerAccount;
  */
 public class LoginWithProviderUseCase {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(LoginWithProviderUseCase.class.getName());
+
     private final IdentityProviderRegistry providers;
     private final PlayerAccountService accounts;
     private final NonBlockingInitialCollection initialCollection;
@@ -108,6 +112,9 @@ public class LoginWithProviderUseCase {
         IssuedToken token = tokenIssuer.issue(new AuthenticatedUser(player.id(), player.role()));
 
         // Paso 8 (mensajes 18 a 20): la API responde 200 con token, jugador y estado de la colección.
+        // Nunca se registran el token del proveedor, el token emitido ni el correo.
+        LOG.log(System.Logger.Level.INFO, () -> "Inicio de sesión playerId=" + player.id() + " provider=" + providerName
+                + " role=" + player.role() + " firstLogin=" + account.created() + " initialCollection=" + collection);
         return new LoginResult(new Session(player, token), account.created(), collection);
     }
 

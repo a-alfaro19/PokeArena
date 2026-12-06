@@ -15,6 +15,10 @@ import cr.ac.tec.pokearena.domain.rule.BotOfferRules;
 /** Consulta el estado de una búsqueda propia y calcula la oferta a la misma hora (US 47, A.11). */
 public final class GetMatchSearchUseCase {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(GetMatchSearchUseCase.class.getName());
+
     private final MatchSearchRepository searches;
     private final Clock clock;
     private final BotOfferRules botRules;
@@ -35,6 +39,8 @@ public final class GetMatchSearchUseCase {
         MatchSearch search = searches.touchAndFind(id, command.playerId(), now)
                 .orElseThrow(MatchSearchException::notFound);
         // Mensajes 10 a 12: evaluar el estado devuelto por la base, incluida una posible expiración.
+        // DEBUG: el cliente consulta cada pocos segundos; en INFO sería ruido.
+        LOG.log(System.Logger.Level.DEBUG, () -> "Consulta de búsqueda searchId=" + id + " status=" + search.status());
         return MatchSearchDetails.from(search, botRules.isAvailable(search, now), pollIntervalSeconds);
     }
 }

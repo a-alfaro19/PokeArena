@@ -44,7 +44,9 @@ public class ApiFallbackErrorController implements ErrorController {
         // El MDC ya se limpió cuando el servidor despacha a /error: se repone para este log.
         Object failure = request.getAttribute(RequestDispatcher.ERROR_EXCEPTION);
         if (failure instanceof Throwable exception) {
-            try (MDC.MDCCloseable ignored = MDC.putCloseable(CorrelationIdFilter.MDC_KEY, correlationId)) {
+            try (MDC.MDCCloseable correlation = MDC.putCloseable(CorrelationIdFilter.MDC_KEY, correlationId);
+                    MDC.MDCCloseable requestId = MDC.putCloseable(CorrelationIdFilter.MDC_REQUEST_ID,
+                            CorrelationIdFilter.currentRequestId(request))) {
                 LOG.error("Error inesperado fuera de un controlador en {}",
                         request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI), exception);
             }

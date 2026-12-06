@@ -41,6 +41,10 @@ import cr.ac.tec.pokearena.domain.error.IdempotencyException;
  */
 public class IdempotencyGuard {
 
+    // Logger de Java (java.lang.System.Logger): la aplicación no depende de una biblioteca de logs;
+    // Spring Boot lo redirige al mismo log, con el MDC (requestId, playerId).
+    private static final System.Logger LOG = System.getLogger(IdempotencyGuard.class.getName());
+
     private static final String KEY_REUSED_MESSAGE =
             "La clave Idempotency-Key ya se usó con una solicitud de contenido distinto.";
 
@@ -78,11 +82,15 @@ public class IdempotencyGuard {
      * devuelve la respuesta que guardó la solicitud que ganó.
      *
      * @throws IdempotencyException IDEMPOTENCY_KEY_REUSED si la otra solicitud tenía otro contenido
+     * @throws IdempotencyConflictException si el conflicto no se puede resolver porque la respuesta
+     *         ganadora no es visible. No debería ocurrir; si ocurre es un defecto, y el manejador global
+     *         lo informa como INTERNAL_ERROR (500) y lo registra en ERROR con su traza.
      */
     public <T> IdempotentResult<T> resolveConflict(IdempotentRequest request, Class<T> resultType) {
         // La otra transacción ya confirmó (por eso hubo conflicto), así que su respuesta es visible.
-        return findPrevious(request, resultType).orElseThrow(() -> new IllegalStateException(
-                "Hubo conflicto con la clave " + request.key() + " pero no se encontró la respuesta guardada"));
+        return findPrevious(request, resultType).orElseThrow(() -> new IdempotencyConflictException(
+                "Hubo conflicto con la clave " + request.key() + " pero no se encontró la respuesta guardada",
+                null));
     }
 
     private <T> IdempotentResult<T> replay(IdempotentRequest request, StoredResponse stored, Class<T> resultType) {
@@ -90,6 +98,9 @@ public class IdempotencyGuard {
         if (!stored.requestHash().equals(request.requestHash())) {
             throw IdempotencyException.reused(KEY_REUSED_MESSAGE);
         }
+        // La clave la envía el cliente: no se registra su valor (podría inyectar texto), solo el endpoint.
+        LOG.log(System.Logger.Level.INFO, () -> "Respuesta idempotente repetida endpoint=" + request.key().endpoint()
+                + " status=" + stored.status());
         return new IdempotentResult<>(stored.status(), serializer.deserialize(stored.body(), resultType), true);
     }
 }

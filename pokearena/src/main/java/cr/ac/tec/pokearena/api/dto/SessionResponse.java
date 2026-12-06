@@ -45,4 +45,11 @@ public record SessionResponse(String accessToken, String tokenType, long expires
                         session.player().role().name()),
                 InitialCollectionResponse.from(initialCollection));
     }
+
+    /** El token de acceso nunca aparece en logs (Spring Web imprime el cuerpo en DEBUG). */
+    @Override
+    public String toString() {
+        return "SessionResponse[tokenType=" + tokenType + ", expiresIn=" + expiresIn + ", player=" + player
+                + ", initialCollection=" + initialCollection + "]";
+    }
 }
