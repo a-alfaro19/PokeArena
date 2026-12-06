@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -52,6 +53,52 @@ class JdbcMatchSearchRepositoryIT extends PostgresIntegrationTestBase {
                 INSERT INTO match_search (id, player_id, deck_id, context, status, elo, created_at, last_polled_at)
                 VALUES (?, ?, 7, 'RANKED', 'WAITING', 100, ?, ?)
                 """, id, player, Timestamp.from(START), Timestamp.from(START));
+    }
+
+    @Test
+    @DisplayName("A.10: el rango de Elo se filtra en SQL: solo llegan candidatos dentro del rango, del mismo contexto y del más cercano al más lejano")
+    void candidatesFilteredAndOrderedByEloInSql() {
+        UUID near = waiting(105, MatchContext.RANKED, START);
+        UUID middle = waiting(40, MatchContext.RANKED, START);
+        UUID edge = waiting(200, MatchContext.RANKED, START);
+        waiting(201, MatchContext.RANKED, START);
+        waiting(100, MatchContext.TOURNAMENT, START);
+        MatchSearch anchor = searches.findOpenByPlayer(player).orElseThrow();
+
+        List<UUID> candidates = searches.lockCandidates(anchor, START, START, 100, 10).stream()
+                .map(MatchSearch::id).toList();
+
+        // 201 queda fuera del rango (distancia 101), TOURNAMENT es otro contexto y el ancla no es su propio rival.
+        assertThat(candidates).containsExactly(near, middle, edge);
+        // El límite también lo aplica SQL: no se traen filas que el emparejador no va a usar.
+        assertThat(searches.lockCandidates(anchor, START, START, 100, 1)).extracting(MatchSearch::id)
+                .containsExactly(near);
+    }
+
+    @Test
+    @DisplayName("A.10: el cursor avanza por (antigüedad, id), aunque dos esperas hayan nacido a la misma hora")
+    void cursorAdvancesPastTies() {
+        UUID twin = waiting(100, MatchContext.RANKED, START);
+        UUID later = waiting(100, MatchContext.RANKED, START.plusSeconds(1));
+
+        MatchSearch first = searches.lockOldestWaiting(START, START, null).orElseThrow();
+        MatchSearch second = searches.lockOldestWaiting(START, START, first).orElseThrow();
+        MatchSearch third = searches.lockOldestWaiting(START, START, second).orElseThrow();
+
+        assertThat(List.of(first.id(), second.id())).containsExactlyInAnyOrder(id, twin);
+        assertThat(third.id()).isEqualTo(later);
+        assertThat(searches.lockOldestWaiting(START, START, third)).isEmpty();
+    }
+
+    /** Agrega una espera de otro jugador y devuelve su id. */
+    private UUID waiting(int elo, MatchContext context, Instant createdAt) {
+        UUID searchId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO match_search (id, player_id, deck_id, context, status, elo, created_at, last_polled_at)
+                VALUES (?, ?, 7, ?, 'WAITING', ?, ?, ?)
+                """, searchId, UUID.randomUUID(), context.name(), elo, Timestamp.from(createdAt),
+                Timestamp.from(createdAt));
+        return searchId;
     }
 
     @Test

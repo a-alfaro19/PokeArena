@@ -5,10 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -118,6 +121,20 @@ class StartMatchSearchUseCaseTest {
 
         assertThat(result.status()).isEqualTo(CREATED);
         verify(keys).record(request, result.body());
+    }
+
+    @Test
+    @DisplayName("Trabajo no repetido: el deck se lee una vez y su posesión se valida con UNA consulta de las 12 cartas")
+    void ownershipCheckedWithSingleQuery() {
+        when(players.findMatchmakingPlayer(player)).thenReturn(Optional.of(new MatchmakingPlayer(ELO, CUBES)));
+        when(searches.insertWaiting(player, DECK_ID, MatchContext.RANKED, ELO, NOW)).thenReturn(Optional.of(waiting()));
+
+        useCase.execute(request, command);
+
+        // Ni una consulta por carta ni una segunda lectura del deck: la colección se consulta una sola vez.
+        verify(decks, times(1)).findByIdAndPlayer(DECK_ID, player);
+        verify(cards, times(1)).findOwnedCards(eq(player), any());
+        verifyNoMoreInteractions(cards);
     }
 
     @Test

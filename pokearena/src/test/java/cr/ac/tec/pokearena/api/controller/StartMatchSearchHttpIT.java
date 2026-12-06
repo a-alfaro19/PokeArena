@@ -3,6 +3,11 @@ package cr.ac.tec.pokearena.api.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doReturn;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -129,6 +134,25 @@ class StartMatchSearchHttpIT extends PostgresIntegrationTestBase {
                 .isEqualTo(1450);
         assertThat(jdbc.queryForObject("SELECT cube_balance FROM player WHERE id = ?", Long.class, player))
                 .isEqualTo(MAX_BET);
+    }
+
+    @Test
+    @DisplayName("El estado de la búsqueda se consulta cada pocos segundos: GET responde con Cache-Control no-store")
+    void searchStatusIsNotCached() throws IOException, InterruptedException {
+        Result created = start("estado", deckId);
+        assertThat(created.status()).isEqualTo(201);
+        String searchId = created.body().get("id").asString();
+
+        // DeckHttp no expone los encabezados: esta solicitud se hace con el cliente HTTP del JDK.
+        HttpResponse<String> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + PATH + "/" + searchId))
+                        .header("Authorization", "Bearer " + token).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        // Ni el navegador ni un proxy pueden guardar el estado: cada consulta llega al servidor, renueva la
+        // actividad (C.9-R1) y ve el cambio a MATCHED en cuanto ocurre.
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
     }
 
     @Test
