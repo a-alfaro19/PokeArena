@@ -102,10 +102,11 @@ class IdempotencyGuardTest {
     }
 
     @Test
-    @DisplayName("Resolver un conflicto sin respuesta guardada es un error de programación, no un replay vacío")
+    @DisplayName("Resolver un conflicto sin respuesta guardada relanza la señal interna (500), no un replay vacío")
     void resolveConflictWithoutResponseFails() {
         assertThatThrownBy(() -> guard.resolveConflict(request("hash-a"), String.class))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IdempotencyConflictException.class)
+                .hasMessageContaining("no se encontró la respuesta guardada");
     }
 
     /** Almacén en memoria: una respuesta por clave, como la clave primaria de la tabla. */

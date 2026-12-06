@@ -6,6 +6,7 @@ import cr.ac.tec.pokearena.application.port.AuthenticatedUser;
 import cr.ac.tec.pokearena.application.port.InitialCollectionDelivery;
 import cr.ac.tec.pokearena.application.port.InitialCollectionStatus;
 import cr.ac.tec.pokearena.application.port.TokenIssuer;
+import cr.ac.tec.pokearena.domain.error.AuthorizationException;
 import cr.ac.tec.pokearena.domain.model.Player;
 import cr.ac.tec.pokearena.domain.model.PlayerAccount;
 import cr.ac.tec.pokearena.domain.model.ProviderIdentity;
@@ -58,11 +59,11 @@ public class IssueDevSessionUseCase {
                 admin ? "Administrador de prueba" : "Jugador de prueba", null);
         Player player = account.player();
 
-        // Si la configuración no le da a la identidad el rol pedido, es un error de configuración:
-        // se detiene aquí en lugar de entregar credenciales con un rol distinto al solicitado.
+        // Si la configuración no le da a la identidad el rol pedido, no se entregan credenciales con un rol
+        // distinto al solicitado: es un 403 (FORBIDDEN), y el mensaje dice qué configuración revisar.
         if (player.role() != requestedRole) {
-            throw new IllegalStateException("La identidad " + identity + " tiene el rol " + player.role()
-                    + " y se pidió " + requestedRole + ". Revise app.admin.identities del perfil dev.");
+            throw AuthorizationException.forbidden("La identidad de prueba " + identity.subject() + " tiene el rol "
+                    + player.role() + " y se pidió " + requestedRole + ". Revise app.admin.identities del perfil dev.");
         }
 
         // El jugador de prueba recibe la colección inicial por la misma vía que el inicio de sesión, para

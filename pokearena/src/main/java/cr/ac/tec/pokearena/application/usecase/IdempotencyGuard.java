@@ -78,11 +78,15 @@ public class IdempotencyGuard {
      * devuelve la respuesta que guardó la solicitud que ganó.
      *
      * @throws IdempotencyException IDEMPOTENCY_KEY_REUSED si la otra solicitud tenía otro contenido
+     * @throws IdempotencyConflictException si el conflicto no se puede resolver porque la respuesta
+     *         ganadora no es visible. No debería ocurrir; si ocurre es un defecto, y el manejador global
+     *         lo informa como INTERNAL_ERROR (500) y lo registra en ERROR con su traza.
      */
     public <T> IdempotentResult<T> resolveConflict(IdempotentRequest request, Class<T> resultType) {
         // La otra transacción ya confirmó (por eso hubo conflicto), así que su respuesta es visible.
-        return findPrevious(request, resultType).orElseThrow(() -> new IllegalStateException(
-                "Hubo conflicto con la clave " + request.key() + " pero no se encontró la respuesta guardada"));
+        return findPrevious(request, resultType).orElseThrow(() -> new IdempotencyConflictException(
+                "Hubo conflicto con la clave " + request.key() + " pero no se encontró la respuesta guardada",
+                null));
     }
 
     private <T> IdempotentResult<T> replay(IdempotentRequest request, StoredResponse stored, Class<T> resultType) {

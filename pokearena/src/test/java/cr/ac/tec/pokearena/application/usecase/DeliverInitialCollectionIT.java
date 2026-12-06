@@ -27,6 +27,8 @@ import cr.ac.tec.pokearena.application.port.Clock;
 import cr.ac.tec.pokearena.application.port.InitialCollectionStatus;
 import cr.ac.tec.pokearena.application.port.RandomSource;
 import cr.ac.tec.pokearena.application.port.UnitOfWork;
+import cr.ac.tec.pokearena.domain.error.AuthenticationException;
+import cr.ac.tec.pokearena.domain.error.ErrorType;
 import cr.ac.tec.pokearena.domain.model.InitialCollectionState;
 import cr.ac.tec.pokearena.domain.model.MatchmakingPlayer;
 import cr.ac.tec.pokearena.domain.model.NewPlayer;
@@ -228,9 +230,10 @@ class DeliverInitialCollectionIT extends PostgresIntegrationTestBase {
         }
 
         @Test
-        @DisplayName("Un jugador inexistente es un error de quien invoca y no escribe nada")
+        @DisplayName("Un jugador inexistente es NOT_AUTHENTICATED (la cuenta de la sesión ya no existe) y no escribe nada")
         void unknownPlayer() {
-            assertThatThrownBy(() -> useCase.execute(UUID.randomUUID())).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> useCase.execute(UUID.randomUUID())).isInstanceOfSatisfying(
+                    AuthenticationException.class, error -> assertThat(error.type()).isEqualTo(ErrorType.NOT_AUTHENTICATED));
         }
     }
 

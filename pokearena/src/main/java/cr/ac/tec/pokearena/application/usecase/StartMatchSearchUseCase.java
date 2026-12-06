@@ -11,6 +11,7 @@ import cr.ac.tec.pokearena.application.dto.MatchSearchDetails;
 import cr.ac.tec.pokearena.application.dto.StartMatchSearchCommand;
 import cr.ac.tec.pokearena.application.port.Clock;
 import cr.ac.tec.pokearena.application.port.UnitOfWork;
+import cr.ac.tec.pokearena.domain.error.AuthenticationException;
 import cr.ac.tec.pokearena.domain.error.DeckException;
 import cr.ac.tec.pokearena.domain.error.IdempotencyConflictException;
 import cr.ac.tec.pokearena.domain.error.MatchSearchException;
@@ -91,8 +92,10 @@ public class StartMatchSearchUseCase {
             return keys.findPrevious(request, MatchSearchDetails.class)
                     .orElseThrow(() -> MatchSearchException.activeMatchExists(active.get()));
         }
+        // La sesión es válida pero su cuenta ya no existe: es un "no autenticado" (401), no un 500.
         var player = players.findMatchmakingPlayer(playerId)
-                .orElseThrow(() -> new IllegalStateException("No se encontraron los datos del jugador."));
+                .orElseThrow(() -> AuthenticationException.notAuthenticated(
+                        "La cuenta de la sesión ya no existe. Inicia sesión de nuevo."));
         rules.checkCubes(player.cubeBalance());
         Instant now = clock.now();
 
@@ -115,8 +118,7 @@ public class StartMatchSearchUseCase {
         } catch (OpenSearchConflict conflict) {
             return keys.findPrevious(request, MatchSearchDetails.class).orElseGet(() ->
                     searches.findOpenByPlayer(playerId).map(search -> existing(search, deckId))
-                            .orElseThrow(() -> new IllegalStateException(
-                                    "La búsqueda que causó el conflicto ya no está disponible.", conflict)));
+                            .orElseThrow(() -> closedWhileInserting(playerId)));
         } catch (MatchSearchException failure) {
             // Un reintento de la espera que se emparejó conserva su respuesta original.
             return keys.findPrevious(request, MatchSearchDetails.class).orElseThrow(() -> failure);
@@ -145,6 +147,17 @@ public class StartMatchSearchUseCase {
         }
         var details = MatchSearchDetails.from(search, botOffer.isAvailable(search, clock.now()), pollSeconds);
         return new IdempotentResult<>(EXISTING_SEARCH_STATUS, details, false);
+    }
+
+    /**
+     * La espera que ocupaba {@code uq_match_search_open} se cerró entre el insert rechazado y la relectura.
+     * Si se cerró porque se emparejó, el jugador ya tiene partida (ACTIVE_MATCH_EXISTS); si se canceló o
+     * venció, se informa SEARCH_ALREADY_OPEN para que el cliente reintente. Ambos son 409 del contrato.
+     */
+    private MatchSearchException closedWhileInserting(UUID playerId) {
+        return matches.findActiveMatchId(playerId)
+                .map(MatchSearchException::activeMatchExists)
+                .orElseGet(MatchSearchException::openSearchJustClosed);
     }
 
     /** Fuerza el rollback antes de consultar la búsqueda o la clave de la solicitud ganadora. */

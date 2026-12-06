@@ -56,6 +56,10 @@ import cr.ac.tec.pokearena.domain.rule.ImageRules;
  */
 public class ThumbnailRetryUseCase {
 
+    // Logger de Java (java.lang.System.Logger), como el resto de la capa de aplicación: Spring Boot lo
+    // redirige al mismo log, con el MDC.
+    private static final System.Logger LOG = System.getLogger(ThumbnailRetryUseCase.class.getName());
+
     /** Tipos de entidad con imagen, en el orden en que se recorren. */
     private static final List<ImageRules> ENTITY_RULES = List.of(ImageRules.CARD, ImageRules.LOCATION);
 
@@ -129,6 +133,10 @@ public class ThumbnailRetryUseCase {
             return new ThumbnailRetryResult(entity.kind(), entity.id(), Outcome.READY, attempts);
         } catch (ThumbnailGenerationException | ImageValidationException | UncheckedIOException failure) {
             boolean exhausted = attempts >= maxRetries;
+            // El resultado (STILL_PENDING o FAILED) lo registra la tarea; aquí queda la causa con su traza, que
+            // es lo único que permite diagnosticar por qué la miniatura no se puede generar.
+            LOG.log(System.Logger.Level.WARNING, "Falló el intento " + attempts + " de la miniatura de "
+                    + entity.kind() + " " + entity.id() + " (" + failure.getClass().getSimpleName() + ")", failure);
             pending.markAttemptFailed(entity.kind(), entity.id(),
                     exhausted ? ImageStatus.FAILED : ImageStatus.PENDING_RETRY);
             return new ThumbnailRetryResult(entity.kind(), entity.id(),

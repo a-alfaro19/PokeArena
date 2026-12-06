@@ -8,6 +8,7 @@ import cr.ac.tec.pokearena.application.port.InitialCollectionDelivery;
 import cr.ac.tec.pokearena.application.port.InitialCollectionStatus;
 import cr.ac.tec.pokearena.application.port.RandomSource;
 import cr.ac.tec.pokearena.application.port.UnitOfWork;
+import cr.ac.tec.pokearena.domain.error.AuthenticationException;
 import cr.ac.tec.pokearena.domain.model.CubeMovement;
 import cr.ac.tec.pokearena.domain.model.CubeMovementReason;
 import cr.ac.tec.pokearena.domain.model.InitialCollectionState;
@@ -92,14 +93,17 @@ public class DeliverInitialCollectionUseCase implements InitialCollectionDeliver
      *
      * @param playerId jugador existente (el que acaba de iniciar sesión)
      * @return {@code DELIVERED}, {@code ALREADY_DELIVERED} o {@code PENDING_NO_CARDS}
-     * @throws IllegalStateException si el jugador no existe (es un error de quien invoca, no del cliente)
+     * @throws AuthenticationException NOT_AUTHENTICATED si el jugador no existe: la cuenta de la sesión ya no
+     *         está. Desde el inicio de sesión, {@code NonBlockingInitialCollection} lo registra y responde
+     *         {@code PENDING_ERROR}
      */
     public InitialCollectionStatus execute(UUID playerId) {
         // Mensaje 1 del diagrama A.5: ejecutar transacción. Todo lo que sigue va en ella.
         return unitOfWork.execute(() -> {
             // Paso 1 (mensajes 2 y 3): bloquear la fila del jugador y leer su estado de colección.
             InitialCollectionState state = players.lockInitialCollectionState(playerId)
-                    .orElseThrow(() -> new IllegalStateException("No existe el jugador " + playerId));
+                    .orElseThrow(() -> AuthenticationException.notAuthenticated(
+                            "La cuenta del jugador no existe. Inicia sesión de nuevo."));
 
             // Paso 2 (mensaje 4): ya entregada, termina sin cambios.
             if (state == InitialCollectionState.DELIVERED) {
